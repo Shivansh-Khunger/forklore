@@ -1,0 +1,5 @@
+*
+!.claude/skills/forklore-interactive/frame.html
+!src/lib/interactive.ts
+!src/server/browser.ts
+!checker/server.ts

@@ -1,24 +1,14 @@
 services:
   - type: web
-    name: forklore
+    name: forklore-checker
     runtime: docker
+    dockerfilePath: ./checker/Dockerfile
+    dockerContext: .
     plan: starter
     region: singapore
-    healthCheckPath: /api/health
+    healthCheckPath: /health
     envVars:
-      - key: LLM_PROVIDER
-        value: sarvam
-      - key: SARVAM_TOKEN_FACTORY_MODEL
-        value: glm5.3-flash
-      - key: SARVAM_FAST_MODEL
-        value: sarvam-105b-conversations
-      - key: DAILY_LESSONS
-        value: "20"
-      - key: DAILY_UPLOADS
-        value: "10"
-      - key: SARVAM_API_KEY
-        sync: false
-      - key: NEXT_PUBLIC_SUPABASE_URL
-        sync: false
-      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-        sync: false
+      - key: MAX_CONCURRENT_CHECKS
+        value: "1"
+      - key: TRYOUT_SECRET
+        generateValue: true

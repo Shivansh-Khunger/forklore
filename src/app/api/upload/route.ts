@@ -6,6 +6,7 @@ import { overview } from '@/server/prompts';
 import { must, reply, signedIn, spend, underLimit } from '@/server/session';
 
 const MB = 1 << 20;
+export const maxDuration = 300;
 export type Upload = { id: string; name: string; overview: Overview; unread: number[]; pages: number };
 
 /** A paper is read page by page, saved, and summarised. Every summary line is tied to a quote that is really in the file. */

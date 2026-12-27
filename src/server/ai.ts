@@ -139,13 +139,18 @@ async function sarvam(path: string, body?: object): Promise<Response> {
   }
 }
 
-/** Results that never change are kept on disk, because speech and translation are billed per character. */
+/** Results that never change are kept on disk, because speech and translation are billed per character. Serverless hosts use /tmp best-effort. */
 async function cached(kind: string, key: string, make: () => Promise<Buffer | string>): Promise<Buffer> {
-  const dir = resolve(/* turbopackIgnore: true */ process.cwd(), env.CACHE_DIR || '.cache', kind), file = join(dir, createHash('sha256').update(key).digest('hex'));
+  const root = env.CACHE_DIR ? resolve(/* turbopackIgnore: true */ process.cwd(), env.CACHE_DIR) : env.VERCEL ? join(tmpdir(), 'forklore-cache') : resolve(/* turbopackIgnore: true */ process.cwd(), '.cache');
+  const dir = join(root, kind), file = join(dir, createHash('sha256').update(key).digest('hex'));
   try { return await readFile(file); } catch {}
   const v = await make();
-  await mkdir(dir, { recursive: true });
-  await writeFile(file, v);
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(file, v);
+  } catch (e) {
+    console.warn('cache write skipped:', e instanceof Error ? e.message : e);
+  }
   return Buffer.from(v);
 }
 

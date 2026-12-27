@@ -4,6 +4,7 @@ export function GET() {
   return Response.json({
     ok: true,
     llm: process.env.LLM_PROVIDER || 'auto',
+    tryout: process.env.TRYOUT_URL ? 'remote' : process.env.VERCEL ? 'missing' : 'local',
     sarvamConfigured: !!process.env.SARVAM_API_KEY,
     supabaseConfigured: !!process.env.NEXT_PUBLIC_SUPABASE_URL && !!process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
   });

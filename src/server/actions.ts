@@ -1,5 +1,6 @@
 // Everything the page can ask the server to do with JSON. The client gets its types from here.
 import 'server-only';
+import { after } from 'next/server';
 import { z } from 'zod';
 import { isDoc, isPending, marksOf, type Block, type Doc, type Pending } from '@/lib/interactive';
 import { isLang, LANGS, type Lang } from '@/lib/langs';
@@ -59,8 +60,16 @@ async function build(doc: Doc, at: number, skills: Skills): Promise<Block> {
   return { kind: 'text', text: instead };
 }
 
+/** Keeps background work alive past the HTTP response on Next.js / Vercel; falls back when called outside a request scope (e.g. unit tests). */
+function runLater(work: Promise<unknown>) {
+  try { after(() => work); } catch (e) {
+    if (e instanceof Error && /outside a request scope/i.test(e.message)) void work;
+    else throw e;
+  }
+}
+
 /** Builds what is still missing from a saved document and saves each piece as it is ready, so the learner can start reading at once.
-    ponytail: runs in this process. After a restart, opening the lesson starts it again. Needs a job queue on serverless hosts. */
+    On Vercel, `after()` keeps the function alive until the builds finish (within maxDuration); if it stops early, reopening the lesson resumes them. */
 function buildRest(u: User, row: LessonRow, skills: Skills) {
   if (!isDoc(row.data) || jobs.building.has(row.id) || !row.data.blocks.some(isPending)) return;
   jobs.building.add(row.id);
@@ -72,7 +81,7 @@ function buildRest(u: User, row: LessonRow, skills: Skills) {
     saving = saving.then(async () => { must(await u.db.from('lessons').update({ data: { ...doc, blocks } }).eq('id', row.id).select('id')); });
     await saving;
   });
-  void Promise.allSettled(all).then(done => { jobs.building.delete(row.id); done.forEach(d => { if (d.status === 'rejected') console.error('interactive not built:', d.reason); }); });
+  runLater(Promise.allSettled(all).then(done => { jobs.building.delete(row.id); done.forEach(d => { if (d.status === 'rejected') console.error('interactive not built:', d.reason); }); }));
 }
 
 async function writeLesson(u: User, course_id: string, key: string): Promise<LessonRow> {

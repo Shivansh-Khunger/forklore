@@ -2,6 +2,8 @@ import { ACTIONS } from '@/server/actions';
 import { Oops } from '@/server/ai';
 import { reply, signedIn } from '@/server/session';
 
+export const maxDuration = 300;
+
 /** One door for every JSON action: sign-in, input check, then a JSON, audio or streamed text reply. */
 export const POST = (req: Request, { params }: { params: Promise<{ action: string }> }) => reply(async () => {
   const { action } = await params;

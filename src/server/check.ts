@@ -106,7 +106,7 @@ export function checkDraft(raw: z.infer<typeof Draft>): { doc: Doc; notes: strin
     if (b.kind === 'text' && b.text?.trim()) return [{ kind: 'text', text: b.text }];
     if (b.kind === 'code' && b.code?.trim()) return [{ kind: 'code', code: b.code, text: b.text ?? '' }];
     if (b.kind === 'interactive' && b.brief && b.instead) return [{ kind: 'interactive', brief: b.brief, instead: b.instead }];
-    if (b.kind === 'quiz' && b.q && b.why && b.idea && inRange(b)) return [{ kind: 'quiz', idea: b.idea, q: b.q, options: b.options!, right: b.right!, why: b.why, alt: b.alt && inRange(b.alt) ? b.alt : null }];
+    if (b.kind === 'quiz' && b.q && b.why && inRange(b)) return [{ kind: 'quiz', idea: b.idea || raw.title, q: b.q, options: b.options!, right: b.right!, why: b.why, alt: b.alt && inRange(b.alt) ? b.alt : null }];
     notes.push(`left out an empty or broken ${b.kind}`); return [];
   });
   if (blocks[0]?.kind !== 'text') throw Error('it does not open with text');
@@ -146,15 +146,19 @@ export function mend(plan: PlanItem[], fix: z.infer<typeof PlanFix>): PlanItem[]
     const was = out.findIndex(x => x.id === lesson.id), stay = was >= 0 && (!after || after === lesson.id || !(after === 'start' || out.some(x => x.id === after)));
     if (stay) { out[was] = { ...lesson, milestone: out[was].milestone, usable: out[was].usable }; continue; }
     if (was >= 0) out.splice(was, 1);
-    const prev = after === 'start' ? -1 : out.findIndex(x => x.id === after), at = after === 'start' ? 0 : prev < 0 ? out.length : prev + 1, near = out[Math.max(0, at - 1)];
+    const prev = after === 'start' ? -1 : out.findIndex(x => x.id === after), at = after === 'start' ? 0 : prev < 0 ? out.length : prev + 1, near = out[Math.max(0, at - 1)] ?? plan[0];
     out.splice(at, 0, { ...lesson, milestone: near?.milestone, usable: near?.usable });
   }
   return out;
 }
+/** The goal card's ideas that no lesson covers, with their numbers. */
+export const missed = (plan: PlanItem[], included: string[]) => { const has = new Set(plan.flatMap(x => x.covers ?? [])); return included.map((x, i) => `${i + 1}. ${x}`).filter((_, i) => !has.has(i + 1)); };
 /** What can be found wrong in a plan without reading it: ideas and research nobody teaches, ideas taught again, and lessons that are too long. */
-export function planProblems(plan: PlanItem[], skills: Skills, done: { id: string }[] = [], findings: Finding[] = []): string[] {
+export function planProblems(plan: PlanItem[], skills: Skills, done: { id: string }[] = [], findings: Finding[] = [], included: string[] = []): string[] {
   const same = (s: string) => s.trim().toLowerCase(), taught = new Set(plan.flatMap(x => x.teaches ?? []).map(same)), out: string[] = [];
   if (!done.length) for (const [idea, level] of Object.entries(skills)) if (level !== 'solid' && !taught.has(same(idea))) out.push(`whole plan: "${idea}" is ${level} to the learner, and no lesson lists it in "teaches". Teach it, or name it where it is already taught. Leave it out only if the goal does not need it.`);
+  const open = missed(plan, included);
+  if (open.length) out.push(`whole plan: no lesson covers these ideas from the goal card: ${open.join(' ')} Add a lesson for each, or list its number in "covers" where a lesson already teaches it. Leave out only what a finished lesson or a solid skill already gives the learner.`);
   const used = new Set(plan.flatMap(x => x.uses ?? [])), unused = findings.filter(f => f.about !== 'tool' && f.about !== 'area' && !used.has(f.id));
   if (unused.length) out.push(`whole plan: no lesson uses these findings: ${unused.map(f => `${f.id} (${f.text})`).join(' ')} Teach each one in the lesson it belongs to, and add a lesson where several need one. Leave out only those that this goal does not need or that repeat another.`);
   for (const x of plan) {

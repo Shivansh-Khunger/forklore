@@ -8,7 +8,7 @@ import { checkDraft, mend, planProblems } from '@/server/check';
 import { jsonSchema, Plan } from '@/lib/schemas';
 
 test('a plan has no maximum length', () => {
-  const lesson = { id: 'a', title: 'A', why: 'w', topics: ['x', 'y'], depth: ['x', 'y'], teaches: [], uses: [], minutes: 20, makes: 'm', needs: [] };
+  const lesson = { id: 'a', title: 'A', why: 'w', topics: ['x', 'y'], depth: ['x', 'y'], teaches: [], uses: [], covers: [], minutes: 20, makes: 'm', needs: [] };
   const plan = (n: number) => ({ milestones: [{ title: 'M', usable: 'u', lessons: Array.from({ length: n }, () => lesson) }] });
   assert.ok(Plan.safeParse(plan(60)).success); assert.ok(!Plan.safeParse(plan(0)).success);
   assert.ok(!JSON.stringify(jsonSchema(Plan).properties).includes('"maxItems":8'));
@@ -120,10 +120,12 @@ test('a plan is checked for ideas nobody teaches, known ideas and long lessons, 
   assert.equal(planProblems([plan[0]], { Retries: 'new' }, [{ id: 'done' }]).length, 0, 'finished lessons may have taught it');
   const f = (id: string, about: 'failure' | 'tool') => ({ id, about, text: 't', url: 'u', title: 't' });
   assert.match(planProblems([{ ...plan[0], uses: ['f1'] }], {}, [], [f('f1', 'failure'), f('f2', 'failure'), f('f3', 'tool')]).join(), /findings: f2 \(t\) Teach/, 'research no lesson uses is reported');
+  assert.match(planProblems([{ ...plan[0], covers: [2] }], {}, [], [], ['races', 'locks', 'retries']).join(), /goal card: 1\. races 3\. retries Add/, 'goal ideas no lesson covers are reported');
   assert.deepEqual(milestones(plan).map(m => [m.title, m.lessons.map(l => l.n)]), [['M1', [1, 2]], ['M2', [3]]]);
 });
 test('a fix changes, adds, moves and removes lessons and leaves the rest alone', () => {
-  const l = (id: string, title = id) => ({ id, title, why: '', topics: [], depth: [], teaches: [], uses: [], minutes: 20, makes: '', needs: [] }), plan = [['a', 'M1'], ['b', 'M1'], ['c', 'M2'], ['d', 'M2']].map(([id, milestone]) => ({ ...l(id), milestone, usable: milestone }));
+  const l = (id: string, title = id) => ({ id, title, why: '', topics: [], depth: [], teaches: [], uses: [], covers: [], minutes: 20, makes: '', needs: [] }), plan = [['a', 'M1'], ['b', 'M1'], ['c', 'M2'], ['d', 'M2']].map(([id, milestone]) => ({ ...l(id), milestone, usable: milestone }));
   const out = mend(plan, { lessons: [{ after: '', lesson: l('b', 'B2') }, { after: 'c', lesson: l('new') }, { after: 'start', lesson: l('d') }, { after: 'nowhere', lesson: l('last') }], remove: ['a'], milestones: [{ title: 'M2', usable: 'now' }], changes: [] });
   assert.deepEqual(out.map(x => [x.id, x.title, x.milestone]), [['d', 'd', 'M1'], ['b', 'B2', 'M1'], ['c', 'c', 'M2'], ['new', 'new', 'M2'], ['last', 'last', 'M2']]); assert.equal(out[2].usable, 'now');
+  assert.equal(mend(plan, { lessons: [{ after: 'start', lesson: l('new') }], remove: ['a', 'b', 'c', 'd'], milestones: [], changes: [] })[0].milestone, 'M1');
 });

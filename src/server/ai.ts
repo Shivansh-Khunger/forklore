@@ -86,15 +86,15 @@ const parseModelJson = (raw: string): unknown => {
 };
 
 /** Generates structured JSON on Sarvam Token Factory (OpenAI-compatible /v2/chat/completions), so Forklore can run 100% on Sarvam without Claude CLI. */
-export async function sarvamJson<T extends z.ZodType>({ prompt: asked, schema, fast, web, system }: Ask<T>, modelOverride?: string): Promise<z.infer<T>> {
+export async function sarvamJson<T extends z.ZodType>({ prompt: asked, schema, fast, deep, web, system }: Ask<T>, modelOverride?: string): Promise<z.infer<T>> {
   const prompt = typeof web === 'function' ? asked + await web() : asked;   // these models cannot search, so an agent does it for them
   const primary = modelOverride || (fast ? env.SARVAM_FAST_MODEL || 'sarvam-105b-conversations' : env.SARVAM_TOKEN_FACTORY_MODEL || 'glm5.3-flash');
-  const candidates = primary === 'sarvam-105b' ? [primary] : [primary, 'sarvam-105b'];
+  const candidates = primary === 'sarvam-105b' ? [primary] : [primary, deep ? primary : 'sarvam-105b'];   // the smaller model answers a plan with one lesson, so a plan is tried again instead
   const raw = strict('answer', jsonSchema(schema));
   let lastError: unknown;
   for (const model of candidates) {
     try {
-      const j = await (await chat(prompt, { model, max_tokens: fast ? 2400 : 12000, ...raw }, system ?? RULES)).json();
+      const j = await (await chat(prompt, { model, max_tokens: fast ? 2400 : deep ? 60000 : 32000, ...raw }, system ?? RULES, fast ? undefined : 200000)).json();   // thinking counts too: a plan of 14 lessons took 17,000
       const v = parseModelJson(String(j.choices?.[0]?.message?.content ?? ''));
       if (hollow(v)) throw new Oops(502, 'Sarvam returned an incomplete answer. Please try again.');
       const checked = schema.safeParse(v);
@@ -131,12 +131,12 @@ const sarvamError = (status: number) =>
   : status === 429 ? new Oops(429, 'Sarvam is busy. Wait a minute and try again.')
   : new Oops(502, 'Sarvam could not process this. Please try again.');
 
-async function sarvam(path: string, body?: object): Promise<Response> {
+async function sarvam(path: string, body?: object, wait = 120000): Promise<Response> {
   if (!env.SARVAM_API_KEY) throw new Oops(503, 'Add SARVAM_API_KEY to .env to use voice, translation, papers and quick answers.');
   const form = body instanceof FormData;
   for (let n = 1; ; n++) {
     const r = await fetch((env.SARVAM_URL || 'https://api.sarvam.ai') + path, {
-      method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(120000),
+      method: body ? 'POST' : 'GET', cache: 'no-store', signal: AbortSignal.timeout(wait),
       headers: { 'api-subscription-key': env.SARVAM_API_KEY, ...(body && !form && { 'content-type': 'application/json' }) },
       body: form ? body : body && JSON.stringify(body),
     }).catch((e: Error) => { console.error('sarvam', path, e.message); throw new Oops(502, 'Sarvam could not be reached. Check the connection and try again.'); });
@@ -209,7 +209,7 @@ export async function decide(state: string | object, questions: Record<string, P
   return (j.answers ?? {}) as Record<string, PrismAnswer>;
 }
 
-const chat = (content: string, extra: object, rules = RULES) => sarvam('/v2/chat/completions', { messages: [{ role: 'system', content: rules }, { role: 'user', content }], temperature: 0.2, ...extra });
+const chat = (content: string, extra: object, rules = RULES, wait?: number) => sarvam('/v2/chat/completions', { messages: [{ role: 'system', content: rules }, { role: 'user', content }], temperature: 0.2, ...extra }, wait);
 const strict = (name: string, schema: object) => ({ response_format: { type: 'json_schema', json_schema: { name, strict: true, schema } } });
 
 /** Quick answers, streamed as plain text. */

@@ -9,7 +9,7 @@ import type { Finding, GoalCard, Lesson, PlanItem, ProjectVerdict, Question, Tri
 import * as S from '@/lib/schemas';
 import type { CourseRow, LessonRow } from '@/lib/types';
 import { claude, decide, Oops, quick, reason, sarvamJson, say, translate } from './ai';
-import { blindCheck, checkDraft, checkKeys, checkLesson, flatPlan, mend, planProblems, type Solver } from './check';
+import { blindCheck, checkDraft, checkKeys, checkLesson, flatPlan, mend, missed, planProblems, type Solver } from './check';
 import * as P from './prompts';
 import { briefing, research, type Fact } from './research';
 import { must, spend, underLimit, type User } from './session';
@@ -148,15 +148,19 @@ export const ACTIONS = {
   /** The first version of a plan. For a paper it is also the last. */
   syllabus: action(z.object({ goal, skills, findings, upload_id: uploadId, done }), async (u, v): Promise<PlanItem[]> => {
     const pages = await pagesOf(u, v.upload_id), about = { goal: v.goal, skills: v.skills as Skills, done: v.done, findings: v.findings }; spend(u.id, 20);
-    return flatPlan(pages ? [(await claude(P.syllabus({ ...about, pages })))] : (await claude(P.plan(about))).milestones, v.done, v.findings);
+    if (pages) return flatPlan([await claude(P.syllabus({ ...about, pages }))], v.done, v.findings);
+    const make = async () => flatPlan((await claude(P.plan(about))).milestones, v.done, v.findings), ideas = P.included(v.goal), open = (p: PlanItem[]) => missed(p, ideas).length, first = await make();
+    if (v.done?.length || open(first) * 3 <= ideas.length) return first;   // the second reading fills small gaps
+    console.warn(`plan stopped early: ${open(first)} of ${ideas.length} ideas not covered`);
+    const again = await make().catch(() => first); return open(again) < open(first) ? again : first;
   }),
   /** Has a plan read by someone who did not write it and fixes what they find, or changes it the way the learner asks. */
   improve: action(z.object({ goal, skills, findings, done, plan: small(z.array(z.looseObject({ id: z.string(), title: z.string() })).min(1), 400000), wish: z.string().trim().max(1000).optional() }), async (u, v): Promise<{ plan: PlanItem[]; changes: string[] }> => {
     const plan = v.plan as PlanItem[], about = { goal: v.goal, skills: v.skills as Skills, done: v.done, plan, findings: v.findings }; spend(u.id, 20);
-    const problems = v.wish ? [`The learner wishes: ${v.wish}`] : [...planProblems(plan, about.skills, v.done, v.findings), ...(await claude(P.reviewPlan(about))).problems.map(p => `${p.lesson}: ${p.problem} Suggested fix: ${p.fix}`)];
+    const problems = v.wish ? [`The learner wishes: ${v.wish}`] : [...planProblems(plan, about.skills, v.done, v.findings, P.included(v.goal)), ...(await claude(P.reviewPlan(about))).problems.map(p => `${p.lesson}: ${p.problem} Suggested fix: ${p.fix}`)];
     console.log(`plan of ${plan.length} lessons:`, problems);
     if (!problems.length) return { plan, changes: [] };
-    const fixed = await claude(P.fixPlan({ ...about, problems })), next = flatPlan([{ lessons: mend(plan, fixed) }], v.done, v.findings), left = planProblems(next, about.skills, v.done);
+    const fixed = await claude(P.fixPlan({ ...about, problems })), next = flatPlan([{ lessons: mend(plan, fixed) }], v.done, v.findings), left = planProblems(next, about.skills, v.done, [], P.included(v.goal));
     if (left.length) console.error('still wrong in the plan:', left);
     return { plan: next, changes: fixed.changes };
   }),

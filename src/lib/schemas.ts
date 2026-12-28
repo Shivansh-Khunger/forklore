@@ -21,7 +21,7 @@ export const Syllabus = z.object({ lessons: z.array(PlanItem).min(1).max(8) });
 /** What one researcher brings back before anything is planned. */
 export const Study = z.object({ findings: z.array(z.object({ about: z.enum(['mechanism', 'decision', 'failure', 'tool', 'area']), text, url: text, title: text })) });
 /** The plan for a goal: as many milestones and lessons as it needs (ADR 0004). */
-const PlanLesson = PlanItem.omit({ milestone: true }).extend({ why: text, teaches: z.array(text), uses: z.array(text) });
+const PlanLesson = PlanItem.omit({ milestone: true }).extend({ why: text, teaches: z.array(text), uses: z.array(text), covers: z.array(z.number().int()) });
 export const Plan = z.object({ milestones: z.array(z.object({ title: text, usable: text, lessons: z.array(PlanLesson).min(1) })).min(1) });
 export const PlanReview = z.object({ problems: z.array(z.object({ lesson: text, problem: text, fix: text })) });
 /** Only what changes, so a long plan is fixed quickly and the rest of it cannot drift. */
@@ -74,7 +74,7 @@ export const Draft = z.object({
   blocks: z.array(z.object({
     kind: z.enum(['text', 'code', 'interactive', 'quiz']),
     text: text.optional(), code: text.optional(), brief: text.optional(), instead: text.optional(),
-    idea: text.optional(), q: text.optional(), options: z.array(text).optional(), right: z.number().int().optional(), why: text.optional(),
+    idea: text.optional().describe('Every quiz needs this: the idea it tests, in 1 to 4 words'), q: text.optional(), options: z.array(text).optional(), right: z.number().int().optional(), why: text.optional(),
     alt: z.object({ q: text, options: z.array(text), right: z.number().int() }).optional(),
   })).min(6).max(24),
   can: z.array(text).min(2).max(4),
@@ -111,7 +111,7 @@ export type OverviewPart = z.infer<typeof quoted> & { page: number };
 export type Overview = { title: string } & Record<'question' | 'did' | 'found' | 'limits', OverviewPart>;
 export type LevelQuestion = z.infer<typeof LevelCheck>['questions'][number];
 /** `usable` is what the learner can use when the milestone is done. Older plans, and lessons a learner adds, have no depth or milestone. */
-export type PlanItem = Omit<z.infer<typeof PlanItem>, 'depth' | 'milestone'> & { depth?: string[]; milestone?: string; usable?: string; why?: string; teaches?: string[]; uses?: string[]; facts?: Pick<Finding, 'text' | 'url' | 'title'>[] };
+export type PlanItem = Omit<z.infer<typeof PlanItem>, 'depth' | 'milestone'> & { depth?: string[]; milestone?: string; usable?: string; why?: string; teaches?: string[]; uses?: string[]; covers?: number[]; facts?: Pick<Finding, 'text' | 'url' | 'title'>[] };
 /** One researched fact. Lessons name the ones they teach by id, so a plan can be checked for what it left out. */
 export type Finding = z.infer<typeof Study>['findings'][number] & { id: string };
 export type Scene = z.infer<typeof Scene>;

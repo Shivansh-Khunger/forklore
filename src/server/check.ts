@@ -1,8 +1,8 @@
 // Nothing the AI writes reaches a learner until it has been through here.
 import type { z } from 'zod';
-import { findQuote, formula, sameNumber } from '@/lib/logic';
+import { findQuote, formula, sameNumber, type Skills } from '@/lib/logic';
 import type { Block, Doc, Quiz } from '@/lib/interactive';
-import type { Draft, Lesson as LessonSchema, Lesson } from '@/lib/schemas';
+import type { Draft, Lesson as LessonSchema, Lesson, Finding, PlanFix, PlanItem } from '@/lib/schemas';
 
 type Choice = { options?: string[]; right?: number };
 type Kind = 'choice' | 'number' | 'text';
@@ -124,4 +124,43 @@ export async function checkKeys(doc: Doc, second: Solver, third: Solver): Promis
   doc.blocks = doc.blocks.filter(b => !gone.has(b));
   if (gone.size === quizzes.length) throw Error('no quiz survived checking');
   return doubt.map(d => `answer key disputed: ${d.q.q}`);
+}
+
+/* ---------- The plan ---------- */
+type Milestone = { title?: string; usable?: string; lessons: PlanItem[] };
+/** One list of lessons in order. Gives every lesson its own id and forgets needs that point nowhere or forwards. */
+export function flatPlan(milestones: Milestone[], done: { id: string }[] = [], findings: Finding[] = []): PlanItem[] {
+  const used = new Set(done.map(d => d.id)), now = new Map([...used].map(id => [id, id]));
+  return milestones.flatMap(m => m.lessons.map(x => {
+    const was = x.id.trim() || 'lesson', needs = x.needs.flatMap(n => now.get(n) ?? []); let id = was;
+    for (let n = 2; used.has(id); n++) id = `${was}-${n}`;
+    used.add(id); now.set(was, id);
+    const facts = findings.filter(f => x.uses?.includes(f.id)).map(({ text, url, title }) => ({ text, url, title }));   // the lesson is written from these later
+    return { ...x, id, needs: [...new Set(needs)], ...(facts.length && { facts }), ...(m.title && { milestone: m.title, usable: m.usable }) };
+  }));
+}
+/** Puts the changed and new lessons into a plan. A lesson that is added or moved joins the milestone of the lesson before it. */
+export function mend(plan: PlanItem[], fix: z.infer<typeof PlanFix>): PlanItem[] {
+  const gone = new Set(fix.remove), out = plan.filter(x => !gone.has(x.id)).map(x => { const m = fix.milestones.find(m => m.title === x.milestone); return m ? { ...x, usable: m.usable } : x; });
+  for (const { after, lesson } of fix.lessons) {
+    const was = out.findIndex(x => x.id === lesson.id), stay = was >= 0 && (!after || after === lesson.id || !(after === 'start' || out.some(x => x.id === after)));
+    if (stay) { out[was] = { ...lesson, milestone: out[was].milestone, usable: out[was].usable }; continue; }
+    if (was >= 0) out.splice(was, 1);
+    const prev = after === 'start' ? -1 : out.findIndex(x => x.id === after), at = after === 'start' ? 0 : prev < 0 ? out.length : prev + 1, near = out[Math.max(0, at - 1)];
+    out.splice(at, 0, { ...lesson, milestone: near?.milestone, usable: near?.usable });
+  }
+  return out;
+}
+/** What can be found wrong in a plan without reading it: ideas and research nobody teaches, ideas taught again, and lessons that are too long. */
+export function planProblems(plan: PlanItem[], skills: Skills, done: { id: string }[] = [], findings: Finding[] = []): string[] {
+  const same = (s: string) => s.trim().toLowerCase(), taught = new Set(plan.flatMap(x => x.teaches ?? []).map(same)), out: string[] = [];
+  if (!done.length) for (const [idea, level] of Object.entries(skills)) if (level !== 'solid' && !taught.has(same(idea))) out.push(`whole plan: "${idea}" is ${level} to the learner, and no lesson lists it in "teaches". Teach it, or name it where it is already taught. Leave it out only if the goal does not need it.`);
+  const used = new Set(plan.flatMap(x => x.uses ?? [])), unused = findings.filter(f => f.about !== 'tool' && f.about !== 'area' && !used.has(f.id));
+  if (unused.length) out.push(`whole plan: no lesson uses these findings: ${unused.map(f => `${f.id} (${f.text})`).join(' ')} Teach each one in the lesson it belongs to, and add a lesson where several need one. Leave out only those that this goal does not need or that repeat another.`);
+  for (const x of plan) {
+    const known = (x.teaches ?? []).filter(t => Object.entries(skills).some(([k, v]) => v === 'solid' && same(k) === same(t)));
+    if (known.length) out.push(`${x.title}: it teaches ${known.join(', ')}, which the learner already knows.`);
+    if (x.minutes > 45) out.push(`${x.title}: ${x.minutes} minutes is too long for one lesson. Split it.`);
+  }
+  return out;
 }

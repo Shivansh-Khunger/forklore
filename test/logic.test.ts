@@ -2,14 +2,16 @@ import { test } from 'bun:test';
 import assert from 'node:assert/strict';
 import type { Lang } from '@/lib/langs';
 import { soundTranslation } from '@/server/sound';
-import { formula, num, sameNumber, mark, nextIdea, skillMap, nextGap, byIdea, findQuote, unmark, remark, tagged, pieces, looksLikeSecret, streakInfo, prismVerdict, extractVocab } from '@/lib/logic';
+import { formula, num, sameNumber, mark, nextIdea, skillMap, milestones, nextGap, byIdea, findQuote, unmark, remark, tagged, pieces, looksLikeSecret, streakInfo, prismVerdict, extractVocab } from '@/lib/logic';
 import { cardsOf, fromTranslation, interactivePage, marksOf, steps, toTranslate, UI } from '@/lib/interactive';
-import { checkDraft } from '@/server/check';
-import { jsonSchema, Syllabus } from '@/lib/schemas';
+import { checkDraft, mend, planProblems } from '@/server/check';
+import { jsonSchema, Plan } from '@/lib/schemas';
 
 test('a plan has no maximum length', () => {
-  const item = { id: 'a', milestone: 'm', title: 't', topics: ['x', 'y'], depth: ['x', 'y'], minutes: 20, makes: 'm', needs: [] };
-  assert.ok(Syllabus.safeParse({ lessons: Array.from({ length: 40 }, () => item) }).success); assert.ok(!('maxItems' in (jsonSchema(Syllabus).properties as { lessons: object }).lessons));
+  const lesson = { id: 'a', title: 'A', why: 'w', topics: ['x', 'y'], depth: ['x', 'y'], teaches: [], uses: [], minutes: 20, makes: 'm', needs: [] };
+  const plan = (n: number) => ({ milestones: [{ title: 'M', usable: 'u', lessons: Array.from({ length: n }, () => lesson) }] });
+  assert.ok(Plan.safeParse(plan(60)).success); assert.ok(!Plan.safeParse(plan(0)).success);
+  assert.ok(!JSON.stringify(jsonSchema(Plan).properties).includes('"maxItems":8'));
 });
 test('formulas', () => {
   const f = (s: string, v: Record<string, number> = {}) => formula(s, Object.keys(v))(v);
@@ -110,4 +112,18 @@ test('extractVocab collects technical terms without duplicates', () => {
   const v = extractVocab(['Consistent hashing and KV cache', 'Use kv_cache or HTTP2 with LoRA and LoRA']);
   assert.ok(v.includes('KV') && v.includes('kv_cache') && v.includes('HTTP2') && v.includes('LoRA'));
   assert.equal(v.filter(x => x.toLowerCase() === 'lora').length, 1);
+});
+test('a plan is checked for ideas nobody teaches, known ideas and long lessons, and is shown by milestone', () => {
+  const x = (title: string, teaches: string[], milestone: string, minutes = 20) => ({ id: title, title, topics: [], minutes, makes: '', needs: [], teaches, milestone }), plan = [x('A', ['queues'], 'M1'), x('B', ['Caching'], 'M1', 60), x('C', [], 'M2')];
+  const found = planProblems(plan, { Queues: 'new', Caching: 'solid', Retries: 'shaky' });
+  assert.equal(found.length, 3); assert.match(found[0], /Retries/); assert.match(found[1], /^B: .*Caching/); assert.match(found[2], /60 minutes/);
+  assert.equal(planProblems([plan[0]], { Retries: 'new' }, [{ id: 'done' }]).length, 0, 'finished lessons may have taught it');
+  const f = (id: string, about: 'failure' | 'tool') => ({ id, about, text: 't', url: 'u', title: 't' });
+  assert.match(planProblems([{ ...plan[0], uses: ['f1'] }], {}, [], [f('f1', 'failure'), f('f2', 'failure'), f('f3', 'tool')]).join(), /findings: f2 \(t\) Teach/, 'research no lesson uses is reported');
+  assert.deepEqual(milestones(plan).map(m => [m.title, m.lessons.map(l => l.n)]), [['M1', [1, 2]], ['M2', [3]]]);
+});
+test('a fix changes, adds, moves and removes lessons and leaves the rest alone', () => {
+  const l = (id: string, title = id) => ({ id, title, why: '', topics: [], depth: [], teaches: [], uses: [], minutes: 20, makes: '', needs: [] }), plan = [['a', 'M1'], ['b', 'M1'], ['c', 'M2'], ['d', 'M2']].map(([id, milestone]) => ({ ...l(id), milestone, usable: milestone }));
+  const out = mend(plan, { lessons: [{ after: '', lesson: l('b', 'B2') }, { after: 'c', lesson: l('new') }, { after: 'start', lesson: l('d') }, { after: 'nowhere', lesson: l('last') }], remove: ['a'], milestones: [{ title: 'M2', usable: 'now' }], changes: [] });
+  assert.deepEqual(out.map(x => [x.id, x.title, x.milestone]), [['d', 'd', 'M1'], ['b', 'B2', 'M1'], ['c', 'c', 'M2'], ['new', 'new', 'M2'], ['last', 'last', 'M2']]); assert.equal(out[2].usable, 'now');
 });

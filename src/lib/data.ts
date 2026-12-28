@@ -53,10 +53,10 @@ export const deleteCourse = async (c: Pick<CourseRow, 'id' | 'upload_id'>) => {
   queryClient.removeQueries({ queryKey: ['courses', c.id] });
   await queryClient.invalidateQueries();
 };
-/** A new topic goes before the last lesson, which is the project. */
+/** A new topic goes before the last lesson, inside the same milestone. */
 export const addLesson = async (id: string, title: string) => {
   const { syllabus: s } = await rows<Pick<CourseRow, 'syllabus'>>(supabase.from('courses').select('syllabus').eq('id', id).single());
-  s.splice(Math.max(0, s.length - 1), 0, { id: `own-${Date.now().toString(36)}`, title, topics: [title], minutes: 15, makes: '', needs: [] });
+  s.splice(Math.max(0, s.length - 1), 0, { id: `own-${Date.now().toString(36)}`, title, topics: [title], minutes: 20, makes: '', needs: [], milestone: s.at(-1)?.milestone, usable: s.at(-1)?.usable });
   await rows(supabase.from('courses').update({ syllabus: s }).eq('id', id));
   await queryClient.invalidateQueries({ queryKey: ['courses'] });
 };

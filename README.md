@@ -1,12 +1,13 @@
 # Forklore
 
-Name something you want to be able to do. Forklore asks about your goal, checks what you already know, plans a short course, and teaches only the gap, in English or ten Indian languages. It can also start from a research paper.
+Name something you want to be able to do. Twig interviews you, searches the web for how the work is really done, checks what you already know, plans a course around one project you build in your own workspace, and teaches only the gap, in English or ten Indian languages. It can also start from a research paper.
 
 ## Who does what
 
 | Part | Provider |
 | --- | --- |
-| Goal questions, goal card, level check, syllabus, lessons, side lessons, feedback | Claude through the `claude` CLI, or **Sarvam Token Factory** (`LLM_PROVIDER=sarvam`, or automatic fallback in `auto` mode) |
+| Interview, goal card, level check, plan and its second reading, lessons, side lessons, feedback | Claude through the `claude` CLI, or **Sarvam Token Factory** (`LLM_PROVIDER=sarvam`, or automatic fallback in `auto` mode) |
+| Searching the web before a course is planned: how it works, what fails in production, what good teams choose | Three Claude researchers with web search, at the same time. A run that did not search is refused, and only pages the search returned are kept |
 | Reading PDFs, scans and Word files | Sarvam Document AI (Parse) |
 | Lesson voice and live voice replies from Twig | Sarvam Bulbul v3 |
 | Speaking a goal, answer or voice question with custom lesson vocab | **Sarvam Dictate** (`/v2/dictate`), falling back to **Sarvam Saaras v4** |

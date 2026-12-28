@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { PDFDocument } from 'pdf-lib';
 import { isPending, type Doc } from '@/lib/interactive';
-import type { Lesson, PlanItem } from '@/lib/schemas';
+import type { Finding, Lesson, PlanItem } from '@/lib/schemas';
 import { wav } from '@/lib/wav';
 import { fakeSarvam, seen } from './fakes/sarvam';
 
@@ -34,7 +34,20 @@ test('no session, no service', async () => {
   assert.equal((await post({ token: 'junk' }, 'lesson', {})).status, 401);
   const p = await person();
   assert.equal((await post(p, 'constructor', {})).status, 404);
-  assert.equal((await post(p, 'questions', { goal: '' })).status, 400);
+  assert.equal((await post(p, 'interview', { goal: '', asked: [] })).status, 400);
+});
+
+test('from interview to a checked plan', async () => {
+  const p = await person(), run = async (name: string, body: object) => { const r = await post(p, name, body), v = await r.json(); assert.equal(r.status, 200, v?.error); return v; }, asked: { q: string; answer: string }[] = [];
+  const one = await run('interview', { goal: 'Save better', asked }); assert.equal(one.suggested, 1); assert.ok(!('done' in one));
+  asked.push({ q: one.q, answer: 'A notebook' }); assert.equal((await run('interview', { goal: 'Save better', asked })).suggested, 0, 'a suggestion that is not on the list falls back to the first');
+  asked.push({ q: 'Question 2?', answer: 'x' }); assert.equal(await run('interview', { goal: 'Save better', asked }), null, 'nothing left to ask');
+  const findings = await run('study', { goal: 'Save better', answers: [] }); assert.deepEqual(findings.map((f: Finding) => [f.id, f.url]), [['f1', 'https://example.com/seen'], ['f2', 'https://example.com/seen'], ['f3', 'https://example.com/seen']], 'an address no search returned is thrown away');
+  const goal = await run('card', { goal: 'Save better', findings, answers: asked.map(a => ({ question: a.q, answer: a.answer })) }), skills = { Compounding: 'new', Inflation: 'shaky', Percentages: 'solid' }; assert.equal(goal.workspace.name, 'A spreadsheet');
+  const plan = await run('syllabus', { goal, skills, findings }); assert.deepEqual(plan.map((x: PlanItem) => [x.id, x.milestone, x.needs]), [['compound', 'A first plan', []], ['compound-2', 'A real plan', ['compound']]]);
+  const better = await run('improve', { goal, skills, findings, plan }); assert.equal(better.plan[1].facts[0].url, 'https://example.com/seen', 'a lesson carries the facts it is written from'); assert.deepEqual(better.plan.map((x: PlanItem) => x.title), ['Compound growth', 'Prices', 'Compound again']); assert.equal(better.changes.length, 1);
+  assert.equal((await run('improve', { goal, skills, plan, wish: 'More on prices' })).plan[1].title, 'Your wish');
+  assert.deepEqual((await run('syllabus', { goal, skills, done: [{ id: 'compound', title: 'x' }] })).map((x: PlanItem) => x.id), ['compound-2', 'compound-3'], 'finished ids are never used again');
 });
 
 test('a lesson is checked, stored once, and private to its owner', async () => {
@@ -59,7 +72,7 @@ test('a lesson is checked, stored once, and private to its owner', async () => {
 
 test('a plan says how deep each lesson goes, and never reuses a finished lesson’s id', async () => {
   const p = await person(), r = await post(p, 'syllabus', { goal: { can: 'x' }, skills: { Percentages: 'solid' }, done: [{ id: 'compound', title: 'Compound growth' }] }), plan = await r.json() as PlanItem[]; assert.equal(r.status, 200);
-  assert.ok(plan.every(l => l.milestone && l.depth!.length >= 2)); assert.deepEqual(plan.map(l => l.id), ['compound-1', 'inflation', 'project']);
+  assert.ok(plan.every(l => l.milestone && l.depth!.length >= 2)); assert.ok(!plan.some(l => l.id === 'compound')); assert.equal(new Set(plan.map(l => l.id)).size, plan.length);
 });
 
 test('a paper: pages in order, quotes checked against the text', async () => {

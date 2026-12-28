@@ -4,19 +4,28 @@ import { z } from 'zod';
 const text = z.string();
 const choice = { q: text, options: z.array(text).min(2).max(4), right: z.number().int(), why: text };
 
-export const GoalQuestions = z.object({ questions: z.array(z.object({ q: text, chips: z.array(text).min(2).max(4) })).min(3).max(5) });
+/** One turn of the interview. When `done` is true the rest is empty. */
+export const Interview = z.object({ done: z.boolean(), about: z.enum(['outcome', 'project', 'tools', 'workspace', 'limits', 'time', 'other']), q: text, options: z.array(z.object({ text, note: text })), suggested: z.number().int(), because: text });
 export const GoalCard = z.object({
-  title: text, can: text, project: text, hours: text, deadline: text,
-  included: z.array(text).min(3).max(12),
+  title: text, can: text, project: text, workspace: z.object({ name: text, why: text }), hours: text, deadline: text,
+  included: z.array(text).min(3),
   skipped: z.array(z.object({ topic: text, why: text })).min(2).max(6),
 });
 const quoted = z.object({ text, quote: text });
 export const Overview = z.object({ title: text, question: quoted, did: quoted, found: quoted, limits: quoted });
-export const LevelCheck = z.object({ questions: z.array(z.object({ idea: text, q: text, options: z.array(text).min(3).max(4), right: z.number().int() })).min(4).max(9) });
+export const LevelCheck = z.object({ questions: z.array(z.object({ idea: text, q: text, options: z.array(text).min(3).max(4), right: z.number().int() })).min(4).max(12) });
 /** "depth" is what the lesson must get to the bottom of. The lesson writer is held to it. */
 export const PlanItem = z.object({ id: text, milestone: text, title: text, topics: z.array(text).min(2).max(4), depth: z.array(text).min(2).max(4), minutes: z.number().int(), makes: text, needs: z.array(text) });
-/** No upper limit: the goal decides how long a course is (ADR 0004). */
-export const Syllabus = z.object({ lessons: z.array(PlanItem).min(1) });
+/** The short plan for a paper. */
+export const Syllabus = z.object({ lessons: z.array(PlanItem).min(1).max(8) });
+/** What one researcher brings back before anything is planned. */
+export const Study = z.object({ findings: z.array(z.object({ about: z.enum(['mechanism', 'decision', 'failure', 'tool', 'area']), text, url: text, title: text })) });
+/** The plan for a goal: as many milestones and lessons as it needs (ADR 0004). */
+const PlanLesson = PlanItem.omit({ milestone: true }).extend({ why: text, teaches: z.array(text), uses: z.array(text) });
+export const Plan = z.object({ milestones: z.array(z.object({ title: text, usable: text, lessons: z.array(PlanLesson).min(1) })).min(1) });
+export const PlanReview = z.object({ problems: z.array(z.object({ lesson: text, problem: text, fix: text })) });
+/** Only what changes, so a long plan is fixed quickly and the rest of it cannot drift. */
+export const PlanFix = z.object({ lessons: z.array(z.object({ after: text, lesson: PlanLesson })), remove: z.array(text), milestones: z.array(z.object({ title: text, usable: text })), changes: z.array(text) });
 
 export const Scene = z.object({
   kind: z.enum(['flow', 'compare', 'bars', 'grid', 'equation', 'code']),
@@ -96,13 +105,15 @@ export const jsonSchema = (s: z.ZodType): Record<string, unknown> => {
   return out;
 };
 
-export type GoalQuestions = z.infer<typeof GoalQuestions>;
-export type GoalCard = Omit<z.infer<typeof GoalCard>, 'hours' | 'deadline'> & { hours?: string; deadline?: string; purpose?: string };
+export type Question = Omit<z.infer<typeof Interview>, 'done'>;
+export type GoalCard = Omit<z.infer<typeof GoalCard>, 'hours' | 'deadline' | 'workspace'> & { workspace?: { name: string; why: string }; hours?: string; deadline?: string; purpose?: string };
 export type OverviewPart = z.infer<typeof quoted> & { page: number };
 export type Overview = { title: string } & Record<'question' | 'did' | 'found' | 'limits', OverviewPart>;
 export type LevelQuestion = z.infer<typeof LevelCheck>['questions'][number];
-/** Courses planned before "depth" and "milestone" existed, and lessons a learner adds, have neither. */
-export type PlanItem = Omit<z.infer<typeof PlanItem>, 'depth' | 'milestone'> & { depth?: string[]; milestone?: string };
+/** `usable` is what the learner can use when the milestone is done. Older plans, and lessons a learner adds, have no depth or milestone. */
+export type PlanItem = Omit<z.infer<typeof PlanItem>, 'depth' | 'milestone'> & { depth?: string[]; milestone?: string; usable?: string; why?: string; teaches?: string[]; uses?: string[]; facts?: Pick<Finding, 'text' | 'url' | 'title'>[] };
+/** One researched fact. Lessons name the ones they teach by id, so a plan can be checked for what it left out. */
+export type Finding = z.infer<typeof Study>['findings'][number] & { id: string };
 export type Scene = z.infer<typeof Scene>;
 export type Fork = z.infer<typeof Fork>;
 export type MarkedFork = Fork & { id: string; words: string[] };

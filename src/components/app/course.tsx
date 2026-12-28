@@ -1,6 +1,6 @@
 'use client';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowDown, ArrowRight, ArrowUp, Check, Clock, Copy, FileText, Flag, Hammer, Layers, MinusCircle, MoreVertical, PencilLine, Plus, Share2, SkipForward, Trash2, Wrench } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Check, Clock, Copy, FileText, Flag, Hammer, Laptop, Layers, MinusCircle, MoreVertical, PencilLine, Plus, Share2, SkipForward, Trash2, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Fragment, useState } from 'react';
@@ -71,6 +71,7 @@ function Loaded({ c }: { c: CourseRow }) {
         </div>
         <p className="mt-3 flex max-w-3xl gap-3 leading-7 sm:mt-4 sm:text-lg"><Flag className="mt-1 size-5 shrink-0 text-gold" />{goal.can}</p>
         <p className="mt-2 flex max-w-3xl gap-3 leading-7 text-muted-foreground max-sm:hidden"><Wrench className="mt-1 size-5 shrink-0" />{goal.project}</p>
+        {goal.workspace && <p className="mt-2 flex max-w-3xl gap-3 leading-7 text-muted-foreground"><Laptop className="mt-1 size-5 shrink-0" />{goal.workspace.name}</p>}
         <div className="mt-5 flex max-w-xl items-center gap-4 sm:mt-6"><Meter value={done} max={c.syllabus.length} on="bg-mint" className="flex-1" /><span className="font-mono text-sm text-muted-foreground">{done}/{c.syllabus.length}</span></div>
       </header>
 
@@ -79,13 +80,14 @@ function Loaded({ c }: { c: CourseRow }) {
           <h2 className="sr-only">Lessons</h2>
           <ol className="relative">
             {plan.map((s, i) => {
+              const opens = s.milestone && c.syllabus[i].milestone !== c.syllabus[i - 1]?.milestone;
               const fin = isDone(c.syllabus[i].id), now = i === next, last = i === plan.length - 1, needs = (s.needs ?? []).map(n => c.syllabus.findIndex(x => x.id === n)).filter(n => n >= 0 && n < i && !isDone(c.syllabus[n].id));
               return (
                 <Fragment key={c.syllabus[i].id}>
-                {s.milestone && c.syllabus[i].milestone !== c.syllabus[i - 1]?.milestone && <li className={cn('pb-2 text-sm font-medium text-muted-foreground', i > 0 && 'pt-6')}>{s.milestone}</li>}
+                {opens && <li className={cn('pb-4', i && 'pt-8')}><h3 className="flex items-start gap-2.5 text-xl leading-7 font-medium"><Flag className="mt-1 size-5 shrink-0 text-gold" />{s.milestone}</h3>{s.usable && <p className="mt-1 pl-7.5 leading-6 text-muted-foreground">{s.usable}</p>}</li>}
                 <li className="relative flex gap-4 pb-4 sm:gap-6">
                   {!last && <span aria-hidden="true" className={cn('absolute top-12 bottom-0 left-[21px] w-0.5', fin ? 'bg-mint' : 'bg-[repeating-linear-gradient(var(--input)_0_3px,transparent_3px_8px)]')} />}
-                  <span aria-hidden="true" className={cn('relative rounded-full mt-3 grid size-11 shrink-0 place-items-center font-medium tracking-tight text-lg', fin ? 'bg-mint text-primary-foreground' : now ? 'bg-gold text-foreground' : 'bg-secondary text-muted-foreground')}>{fin ? <Check className="size-5" /> : last ? <Hammer className="size-5" /> : i + 1}</span>
+                  <span aria-hidden="true" className={cn('relative rounded-full mt-3 grid size-11 shrink-0 place-items-center font-medium tracking-tight text-lg', fin ? 'bg-mint text-primary-foreground' : now ? 'bg-gold text-foreground' : 'bg-secondary text-muted-foreground')}>{fin ? <Check className="size-5" /> : last && !s.milestone ? <Hammer className="size-5" /> : i + 1}</span>
                   <div className={cn('rounded-[20px] group relative min-w-0 flex-1 border p-4 transition-colors sm:p-5', now ? 'border-transparent bg-muted' : 'border-transparent hover:border-border hover:bg-card')}>
                     <div className="flex items-start gap-2">
                       <h3 className="min-w-0 flex-1 pt-1 text-lg leading-7 font-medium"><Link href={open(i)} className="after:absolute after:inset-0">{s.title}</Link></h3>
@@ -99,12 +101,13 @@ function Loaded({ c }: { c: CourseRow }) {
                       </DropdownMenu>
                     </div>
                     {!fin && <p className="mt-1 text-[15px] leading-6 text-muted-foreground">{s.topics.join(', ')}</p>}
+                    {now && s.why && <p className="mt-2 leading-6">{s.why}</p>}
                     {!fin && !!s.depth?.length && (
                       <details open={now} className="relative z-10 mt-2 w-fit text-[15px] leading-6"><summary className="cursor-pointer text-lav">What it goes into</summary>
                         <ul className="mt-2 grid list-disc gap-1.5 pl-5 text-foreground/80">{s.depth.map(x => <li key={x}>{x}</li>)}</ul>
                       </details>
                     )}
-                    {!fin && s.makes && <p className={cn('mt-2 text-[15px] leading-6', !now && 'text-foreground/80')}>You make: {s.makes}</p>}
+                    {now && s.makes && <p className="mt-2 flex gap-2 text-[15px] leading-6"><Wrench className="mt-1 size-4 shrink-0" />{s.makes}</p>}
                     <p className={cn('flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground', fin ? 'mt-0.5' : 'mt-3')}>
                       {!fin && <span className="flex items-center gap-1.5"><Clock className="size-4" />{s.minutes || 20} min</span>}
                       {fin ? <span className="text-mint">Finished</span> : written(c.syllabus[i].id) && !now ? <span>Ready</span> : null}
@@ -130,7 +133,7 @@ function Loaded({ c }: { c: CourseRow }) {
 }
 
 function Add({ id }: { id: string }) {
-  const [text, setText] = useState(''), add = useMutation({ mutationFn: () => addLesson(id, text.trim()), onSuccess: () => { setText(''); toast.success('Added before your project.'); } });
+  const [text, setText] = useState(''), add = useMutation({ mutationFn: () => addLesson(id, text.trim()), onSuccess: () => { setText(''); toast.success('Added near the end. Move it where you like.'); } });
   return (
     <form className="mt-2 flex items-center gap-4 sm:gap-6" onSubmit={e => { e.preventDefault(); if (text.trim()) add.mutate(); }}>
       <span aria-hidden="true" className="rounded-lg grid size-11 shrink-0 place-items-center border border-dashed border-input text-muted-foreground"><Plus className="size-5" /></span>
@@ -189,7 +192,7 @@ function TimelineDialog({ c, goal, plan, doneKeys }: { c: CourseRow; goal: Cours
 function ChangeGoal({ c, can, done, onClose, children }: { onClose: () => void; c: CourseRow; can: string; done: CourseRow['syllabus']; children: React.ReactNode }) {
   const [open, setOpen] = useState(false), [text, setText] = useState(can), edit = useEditCourse(c.id);
   const plan = useMutation({
-    mutationFn: async () => { const goal = { ...c.goal, can: text.trim() }, rest = await api('syllabus', { goal, skills: c.skills, upload_id: c.upload_id, done: done.map(({ id, title }) => ({ id, title })) }); await edit.mutateAsync({ goal, syllabus: [...done, ...rest] }); },
+    mutationFn: async () => { const goal = { ...c.goal, can: text.trim() }, about = { goal, skills: c.skills, done: done.map(({ id, title }) => ({ id, title })) }; const findings = c.upload_id ? undefined : await api('study', { goal: goal.can, answers: [{ question: 'What will you build?', answer: goal.project }, { question: 'Where?', answer: goal.workspace?.name ?? 'not said' }] }); let rest = await api('syllabus', { ...about, findings, upload_id: c.upload_id }); if (!c.upload_id) rest = (await api('improve', { ...about, findings, plan: rest })).plan; await edit.mutateAsync({ goal, syllabus: [...done, ...rest] }); },
     onSuccess: () => { setOpen(false); onClose(); toast.success('Your lessons are planned again.'); },
   });
   return (
@@ -197,7 +200,7 @@ function ChangeGoal({ c, can, done, onClose, children }: { onClose: () => void; 
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="max-w-lg gap-4 p-7">
         <DialogTitle className="text-2xl font-medium">Change the goal</DialogTitle>
-        <DialogDescription className="text-base">Finished lessons stay. The rest is planned again.</DialogDescription>
+        <DialogDescription className="text-base">Finished lessons stay. The web is searched again and the rest is planned and checked, which takes five minutes or more.</DialogDescription>
         <textarea aria-label="Goal" value={text} onChange={e => setText(e.target.value)} maxLength={1000} rows={4} className={cn(field, 'py-3 leading-7')} />
         <Button className="justify-self-start" busy={plan.isPending} disabled={!text.trim()} onClick={() => plan.mutate()}>{plan.isPending ? 'Planning' : 'Plan again'}</Button>
       </DialogContent>

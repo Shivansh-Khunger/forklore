@@ -7,7 +7,7 @@ import { remark, tagged } from './logic';
 import { useUser } from './session';
 import { prefs } from './stores';
 
-const KEEP = new Set(['id', 'kind', 'idea', 'answer', 'accept', 'blank', 'words', 'quote', 'url', 'show', 'from', 'to', 'formula', 'when', 'x', 'needs', 'sources', 'unit', 'status', 'parent', 'name', 'page']);
+const KEEP = new Set(['id', 'kind', 'idea', 'answer', 'accept', 'blank', 'words', 'quote', 'url', 'show', 'from', 'to', 'formula', 'when', 'x', 'needs', 'sources', 'unit', 'status', 'parent', 'name', 'page', 'about', 'teaches', 'uses', 'facts']);
 const seen = new Map<string, string>();
 
 /** Visits every string a learner reads. Code, symbols and the paper/background labels stay as they are. */

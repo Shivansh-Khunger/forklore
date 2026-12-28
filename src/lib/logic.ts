@@ -62,6 +62,13 @@ export function skillMap(ideas: string[], answers: LevelMark[]): Skills {
   return out;
 }
 
+/** Neighbouring lessons of the same milestone, each lesson with its number in the whole plan. */
+export function milestones<T extends { milestone?: string; usable?: string }>(plan: T[]): { title?: string; usable?: string; lessons: (T & { n: number })[] }[] {
+  const out: { title?: string; usable?: string; lessons: (T & { n: number })[] }[] = [];
+  plan.forEach((x, i) => { if (!i || x.milestone !== plan[i - 1].milestone) out.push({ title: x.milestone, usable: x.usable, lessons: [] }); out.at(-1)!.lessons.push({ ...x, n: i + 1 }); });
+  return out;
+}
+
 /* Review gaps: one day if shaky, three if right, then widening. */
 export const nextGap = (gap: number | null, ok: boolean, sure: boolean): number => (!ok ? 1 : gap == null ? (sure ? 3 : 1) : Math.min(120, Math.max(3, gap * (sure ? 2.5 : 1.5))));
 

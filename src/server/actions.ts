@@ -5,11 +5,11 @@ import { z } from 'zod';
 import { isDoc, isPending, marksOf, type Block, type Doc, type Pending } from '@/lib/interactive';
 import { isLang, LANGS, type Lang } from '@/lib/langs';
 import { looksLikeSecret, prismVerdict, type Skills } from '@/lib/logic';
-import type { GoalCard, Lesson, PlanItem, ProjectVerdict, Triage } from '@/lib/schemas';
+import type { Finding, GoalCard, Lesson, PlanItem, ProjectVerdict, Question, Triage } from '@/lib/schemas';
 import * as S from '@/lib/schemas';
 import type { CourseRow, LessonRow } from '@/lib/types';
 import { claude, decide, Oops, quick, reason, sarvamJson, say, translate } from './ai';
-import { blindCheck, checkDraft, checkKeys, checkLesson, type Solver } from './check';
+import { blindCheck, checkDraft, checkKeys, checkLesson, flatPlan, mend, planProblems, type Solver } from './check';
 import * as P from './prompts';
 import { briefing, research, type Fact } from './research';
 import { must, spend, underLimit, type User } from './session';
@@ -22,6 +22,8 @@ const small = <T extends z.ZodType>(s: T, max = 20000) => s.refine(v => JSON.str
 const uploadId = z.uuid().nullish();
 const goal = small(z.looseObject({ can: z.string() }));
 const skills = small(z.record(z.string(), z.enum(['solid', 'shaky', 'new'])));
+const done = z.array(z.object({ id: z.string(), title: z.string() })).max(200).optional();
+const findings = small(z.array(z.object({ id: z.string(), about: z.enum(['mechanism', 'decision', 'failure', 'tool', 'area']), text: z.string(), url: z.string(), title: z.string() })).max(60), 60000).optional();
 const context = z.object({ goal: z.string().max(1500), lesson: z.string().max(500), passage: z.string().max(3000) });
 
 const pagesOf = async ({ db }: User, id?: string | null): Promise<string[] | null> => (id ? must(await db.from('uploads').select('pages').eq('id', id).single()).pages : null);
@@ -94,7 +96,7 @@ async function writeLesson(u: User, course_id: string, key: string): Promise<Les
   spend(u.id, 50);
   const [pages, past] = await Promise.all([pagesOf(u, c.upload_id), u.db.from('lessons').select('data,state').eq('course_id', course_id).then(must)]);
   const earlier = (past as Pick<LessonRow, 'data' | 'state'>[]).map(({ data: d, state }) => ({ title: d.title, quiz: (state.quiz ?? (isDoc(d) && state.picks ? marksOf(d, state.picks) : undefined))?.map(q => ({ idea: q.idea, right: q.ok, sure: q.sure })) }));
-  const about = { goal: c.goal, skills: c.skills, plan: c.syllabus.map(x => x.title), item, earlier }, note = (title: string, notes: string[]) => { if (notes.length) console.log(`lesson "${title}":`, notes); };
+  const about = { goal: c.goal, skills: c.skills, plan: c.syllabus.map(x => (x.makes ? `${x.title}: ${x.makes}` : x.title)), item, earlier }, note = (title: string, notes: string[]) => { if (notes.length) console.log(`lesson "${title}":`, notes); };
   const second: Solver = (qs, taught) => reason(P.solveAloud(qs, taught)), third: Solver = (qs, taught) => claude(P.solve(qs, taught));
   let facts: Promise<Fact[]> | undefined;   // looked up once, and only if a model that cannot search writes the lesson
   const web = async () => briefing(await (facts ??= research(c.goal.can, item)));
@@ -115,18 +117,48 @@ export const ACTIONS = {
   myVoice: action(z.object({}), async u => ({ saved: !!await voiceOf(u.id) })),
   dropVoice: action(z.object({}), async u => { await dropVoice(u.id); return { saved: false }; }),
 
-  questions: action(z.object({ goal: line(1500) }), (u, { goal }) => { spend(u.id, 5); return claude(P.goalQuestions(goal)); }),
-  card: action(z.object({ goal: line(1500), answers: small(z.array(z.object({ question: z.string(), answer: z.string() }))) }), (u, v): Promise<GoalCard> => { spend(u.id, 10); return claude(P.goalCard(v.goal, v.answers)); }),
-  level: action(z.object({ goal, upload_id: uploadId }), async (u, v) => {
+  /** The next question, or null when the plan is clear. */
+  interview: action(z.object({ goal: line(1500), asked: small(z.array(z.object({ q: z.string(), answer: z.string() }))) }), async (u, { goal, asked }): Promise<Question | null> => {
+    spend(u.id, 3);
+    if (asked.length >= 14) return null;   // a safety stop, far beyond what a goal needs
+    const { done, ...q } = await claude(P.interview(goal, asked));
+    return done || !q.q ? null : { ...q, suggested: q.options[q.suggested] ? q.suggested : 0 };
+  }),
+  /** Searches the web before anything is planned. A researcher whose pages cannot be traced back to a search counts as failed, and one good researcher is enough to go on. */
+  study: action(z.object({ goal: line(1500), answers: small(z.array(z.object({ question: z.string(), answer: z.string() }))) }), async (u, v): Promise<Finding[]> => {
+    spend(u.id, 20);
+    const look = async (angle: string) => {
+      const web = async () => briefing(await research(v.goal, { title: angle, topics: v.answers.map(a => a.answer), depth: [] }));
+      for (let n = 1; ; n++) {
+        const real = (await claude(P.study(v.goal, v.answers, angle, web))).findings.filter(f => /^https?:\/\//.test(f.url) && f.text.trim());
+        if (real.length || n === 2) return real;
+      }
+    };
+    const all = await Promise.allSettled(P.ANGLES.map(look)), got = all.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
+    console.log(`study of "${v.goal}": ${all.map(r => (r.status === 'fulfilled' ? r.value.length : r.reason)).join(', ')} findings`);
+    if (!got.length) { const failed = all.find(r => r.status === 'rejected'); throw failed?.reason ?? new Oops(502, 'The web search came back empty. Please try again.'); }
+    return got.slice(0, 60).map((f, i) => ({ ...f, id: `f${i + 1}` }));
+  }),
+  card: action(z.object({ goal: line(1500), findings, answers: small(z.array(z.object({ question: z.string(), answer: z.string() }))) }), async (u, v): Promise<GoalCard> => { spend(u.id, 10); const { workspace, ...c } = await claude(P.goalCard(v.goal, v.answers, v.findings)); return workspace.name ? { ...c, workspace } : c; }),
+  level: action(z.object({ goal, findings, upload_id: uploadId }), async (u, v) => {
     const pages = await pagesOf(u, v.upload_id); spend(u.id, 10);
-    const { questions } = await claude(P.levelCheck(v.goal, pages));
+    const { questions } = await claude(P.levelCheck(v.goal, pages, v.findings));
     return questions.filter(q => q.right >= 0 && q.right < q.options.length);
   }),
-  syllabus: action(z.object({ goal, skills, upload_id: uploadId, done: z.array(z.object({ id: z.string(), title: z.string() })).max(200).optional() }), async (u, v): Promise<PlanItem[]> => {
-    const pages = await pagesOf(u, v.upload_id); spend(u.id, 10);
-    const { lessons } = await claude(P.syllabus({ ...v, skills: v.skills as Skills, pages })), used = new Set(v.done?.map(d => d.id));
-    lessons.forEach((x, i) => { const was = x.id; let id = was; while (used.has(id)) id = `${was}-${i + 1}`; used.add(id); x.id = id; });
-    return lessons;
+  /** The first version of a plan. For a paper it is also the last. */
+  syllabus: action(z.object({ goal, skills, findings, upload_id: uploadId, done }), async (u, v): Promise<PlanItem[]> => {
+    const pages = await pagesOf(u, v.upload_id), about = { goal: v.goal, skills: v.skills as Skills, done: v.done, findings: v.findings }; spend(u.id, 20);
+    return flatPlan(pages ? [(await claude(P.syllabus({ ...about, pages })))] : (await claude(P.plan(about))).milestones, v.done, v.findings);
+  }),
+  /** Has a plan read by someone who did not write it and fixes what they find, or changes it the way the learner asks. */
+  improve: action(z.object({ goal, skills, findings, done, plan: small(z.array(z.looseObject({ id: z.string(), title: z.string() })).min(1), 400000), wish: z.string().trim().max(1000).optional() }), async (u, v): Promise<{ plan: PlanItem[]; changes: string[] }> => {
+    const plan = v.plan as PlanItem[], about = { goal: v.goal, skills: v.skills as Skills, done: v.done, plan, findings: v.findings }; spend(u.id, 20);
+    const problems = v.wish ? [`The learner wishes: ${v.wish}`] : [...planProblems(plan, about.skills, v.done, v.findings), ...(await claude(P.reviewPlan(about))).problems.map(p => `${p.lesson}: ${p.problem} Suggested fix: ${p.fix}`)];
+    console.log(`plan of ${plan.length} lessons:`, problems);
+    if (!problems.length) return { plan, changes: [] };
+    const fixed = await claude(P.fixPlan({ ...about, problems })), next = flatPlan([{ lessons: mend(plan, fixed) }], v.done, v.findings), left = planProblems(next, about.skills, v.done);
+    if (left.length) console.error('still wrong in the plan:', left);
+    return { plan: next, changes: fixed.changes };
   }),
   lesson: action(z.object({ course_id: z.uuid(), key: line(100) }), (u, { course_id, key }) => {
     const id = `${u.id}:${course_id}:${key}`, going = jobs.writing.get(id);

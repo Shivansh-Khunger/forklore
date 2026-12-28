@@ -3,7 +3,7 @@ import { createStore, type Store } from '@tanstack/react-store';
 import type { Upload } from '@/app/api/upload/route';
 import { isLang, type Lang } from './langs';
 import type { LevelMark, Skills } from './logic';
-import type { GoalCard, GoalQuestions, LevelQuestion, PlanItem } from './schemas';
+import type { Finding, GoalCard, LevelQuestion, PlanItem, Question } from './schemas';
 
 /* ---------- Preferences ---------- */
 export type Prefs = { lang: Lang; rate: number; voice: boolean; captions: boolean; motion: boolean; mine: boolean };   // mine: read aloud in the learner's own voice
@@ -13,12 +13,12 @@ export const setPref = (p: Partial<Prefs>) => prefs.setState(s => ({ ...s, ...p 
 /* ---------- A course being set up. Kept in the browser, so a reload or an email sign-in does not lose it. ---------- */
 export type Step = 'questions' | 'overview' | 'card' | 'level' | 'skills' | 'plan';
 export type Draft = {
-  id: string; step: Step; goal: string; answers: Record<number, string>; marks: LevelMark[];
-  questions?: GoalQuestions['questions']; card?: GoalCard; upload?: Upload; level?: LevelQuestion[]; skills?: Skills; plan?: PlanItem[];
+  id: string; step: Step; goal: string; marks: LevelMark[];
+  talk?: (Question & { answer?: string })[]; study?: Finding[]; card?: GoalCard; upload?: Upload; level?: LevelQuestion[]; skills?: Skills; plan?: PlanItem[]; changes?: string[];   // changes: what the second reader fixed. Not there yet means the plan has not been checked
 };
 export const draft = createStore<Draft | null>(null as Draft | null);
 export const patchDraft = (p: Partial<Draft>) => draft.setState(d => (d ? { ...d, ...p } : d));
-export const beginDraft = (d: Pick<Draft, 'step'> & Partial<Draft>) => draft.setState(() => ({ id: crypto.randomUUID(), goal: '', answers: {}, marks: [], ...d }));
+export const beginDraft = (d: Pick<Draft, 'step'> & Partial<Draft>) => draft.setState(() => ({ id: crypto.randomUUID(), goal: '', marks: [], ...d }));
 export const dropDraft = () => draft.setState(() => null);
 
 /* ---------- Sign-in dialog. ensureUser() opens it and waits for the result. ---------- */

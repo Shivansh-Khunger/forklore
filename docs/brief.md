@@ -1,6 +1,6 @@
 # Forklore redesign brief
 
-Status: agreed on 2026-12-25. The skill, sample interactives and one sample lesson (`docs/samples/cache-lesson.html`) are written, and the lesson is at `/demo`. New courses now get lessons like it, written by the app, and every page has the bright look. Papers keep the older eight-step lesson for now. Phase 2 has not started. First review: interactives shown without a lesson left the learner guessing, so each one now names what is on screen, shows its rule before the first try, and explains right answers as well as wrong ones. Words in this brief are defined in [CONTEXT.md](../CONTEXT.md), and the reasons behind the big decisions are in [docs/adr](adr/).
+Status: agreed on 2026-12-25. The skill, sample interactives and one sample lesson (`docs/samples/cache-lesson.html`) are written, and the lesson is at `/demo`. New courses now get lessons like it, written by the app, and every page has the bright look except the front page, which keeps the dark pixel look (decided 2026-12-28). Papers keep the older eight-step lesson for now. Phase 2 is built: the interview, web research before anything is planned (added 2026-12-28, because plans were too shallow without it), the workspace, plans without a cap that a second reader checks and the learner approves, exact resume, and simpler or deeper. The project timeline, streaks and a bigger review page came with the team’s work of 2026-12-27 and have not been checked against this brief. First review: interactives shown without a lesson left the learner guessing, so each one now names what is on screen, shows its rule before the first try, and explains right answers as well as wrong ones. Words in this brief are defined in [CONTEXT.md](../CONTEXT.md), and the reasons behind the big decisions are in [docs/adr](adr/).
 
 ## What we are making
 
@@ -41,7 +41,7 @@ These were proposed during the interview and not objected to, or follow from wha
 - A plan is researched, drafted, reviewed separately, fixed, and approved by the learner before any lesson is written. The rest is checked again as the learner progresses, and changes are explained.
 - Long plans are grouped into milestones.
 - An idea counts as known only when the learner has shown it.
-- Dark mode stays as an option, and pixel art is kept for Twig alone.
+- Dark mode stays as an option, and pixel art is kept for Twig and the front page.
 - Learners never enter API keys in Forklore. They bring back outputs and errors instead.
 
 ## Phase 1: one great lesson

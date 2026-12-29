@@ -89,12 +89,12 @@ const parseModelJson = (raw: string): unknown => {
 export async function sarvamJson<T extends z.ZodType>({ prompt: asked, schema, fast, deep, web, system }: Ask<T>, modelOverride?: string): Promise<z.infer<T>> {
   const prompt = typeof web === 'function' ? asked + await web() : asked;   // these models cannot search, so an agent does it for them
   const primary = modelOverride || (fast ? env.SARVAM_FAST_MODEL || 'sarvam-105b-conversations' : env.SARVAM_TOKEN_FACTORY_MODEL || 'glm5.3-flash');
-  const candidates = primary === 'sarvam-105b' ? [primary] : [primary, deep ? primary : 'sarvam-105b'];   // the smaller model answers a plan with one lesson, so a plan is tried again instead
+  const candidates = primary === 'sarvam-105b' ? [primary] : [primary, deep || system ? primary : 'sarvam-105b'];   // the smaller model answers a plan with one lesson and an interactive with an empty one, so those are tried again instead
   const raw = strict('answer', jsonSchema(schema));
   let lastError: unknown;
   for (const model of candidates) {
     try {
-      const j = await (await chat(prompt, { model, max_tokens: fast ? 2400 : deep ? 60000 : 32000, ...raw }, system ?? RULES, fast ? undefined : 200000)).json();   // thinking counts too: a plan of 14 lessons took 17,000
+      const j = await (await chat(prompt, { model, max_tokens: fast ? 2400 : deep ? 60000 : 32000, ...(system && { reasoning_effort: 'low' }), ...raw }, system ?? RULES, fast ? undefined : 200000)).json();   // thinking counts too: a plan of 14 lessons took 17,000. Only interactives bring their own rules; with little thinking they take 45 seconds instead of 130, which leaves time to repair them
       const v = parseModelJson(String(j.choices?.[0]?.message?.content ?? ''));
       if (hollow(v)) throw new Oops(502, 'Sarvam returned an incomplete answer. Please try again.');
       const checked = schema.safeParse(v);

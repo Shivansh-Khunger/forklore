@@ -93,7 +93,7 @@ Every round must start unsolved, and `demo()` must reach a solved state in every
 | `F.svg(height, label)` | Adds a drawing 360 units wide and returns it |
 | `F.add(parent, tag, attrs, text)` | Adds an SVG or HTML element and returns it |
 | `F.drag(node, { label, x: [min, max, step], y: [min, max, step], at: { x, y }, text: p => '', move: p => {} })` | Makes an SVG node draggable by finger, mouse and arrow keys. Leave out `x` or `y` for one direction. `at` is where it starts, in the same units as the ranges. You move the node yourself in `move`. Returns `{ get, set }`; `set` also calls `move` |
-| `F.tap(node, label, act)` | Makes an SVG node a button |
+| `F.tap(node, label, act)` | Makes an SVG node a button. `label` is what a screen reader says, such as `F.t('step')` |
 | `F.slider({ label: v => '', min, max, step, value, move: v => {} })` | Adds a slider below the drawing. Returns `{ get, set }` |
 | `await F.tween(ms, p => {})` | Animates, with `p` from 0 to 1 |
 | `await F.wait(ms)` | Pauses |

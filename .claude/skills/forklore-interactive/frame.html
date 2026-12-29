@@ -85,6 +85,7 @@ const F = (() => {
     const s = data.words[key].replace(/\{(\w+)\}/g, (_, k) => (k in vars ? (typeof vars[k] === 'number' ? num(vars[k]) : vars[k]) : (missing.add(`${key}:{${k}}`), '')));
     return testing ? MARK + s : s;
   };
+  const named = s => (s in data.words ? t(s) : s);   // a label may be given as a word's key
   const num = (n, digits = 2) => n.toLocaleString('en-IN', { maximumFractionDigits: digits });
   const add = (to, tag, attrs = {}, text) => {
     const n = to instanceof SVGElement || tag === 'svg' ? document.createElementNS(NS, tag) : document.createElement(tag);
@@ -92,7 +93,7 @@ const F = (() => {
     if (text != null) n.textContent = text;
     to.appendChild(n); return n;
   };
-  const svg = (height, label, width = 360) => add(stage, 'svg', { viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': label });
+  const svg = (height, label, width = 360) => add(stage, 'svg', { viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': named(label) });
   /** Skip ends every pause and movement at once, until the buttons unlock. */
   let fast = false; const pauses = new Set();
   const wait = ms => new Promise(r => { if (testing || fast) return r(); const end = () => { clearTimeout(id); pauses.delete(end); r(); }, id = setTimeout(end, ms); pauses.add(end); });
@@ -110,7 +111,7 @@ const F = (() => {
     const tell = () => { node.setAttribute('aria-valuenow', x ? pos.x : pos.y); if (text) node.setAttribute('aria-valuetext', text(pos)); };
     const go = (nx, ny) => { const was = `${pos.x},${pos.y}`; if (x) pos.x = clamp(nx, x); if (y) pos.y = clamp(ny, y); if (`${pos.x},${pos.y}` !== was) { move({ ...pos }); tell(); } };
     const [lo, hi] = x ?? y;
-    for (const [k, v] of Object.entries({ 'data-drag': '', tabindex: 0, role: 'slider', 'aria-label': label, 'aria-valuemin': lo, 'aria-valuemax': hi, 'aria-orientation': x ? 'horizontal' : 'vertical' })) node.setAttribute(k, v);
+    for (const [k, v] of Object.entries({ 'data-drag': '', tabindex: 0, role: 'slider', 'aria-label': named(label), 'aria-valuemin': lo, 'aria-valuemax': hi, 'aria-orientation': x ? 'horizontal' : 'vertical' })) node.setAttribute(k, v);
     const point = e => new DOMPoint(e.clientX, e.clientY).matrixTransform(root.getScreenCTM().inverse());
     let grab = null;
     node.addEventListener('pointerdown', e => { if (busy) return; const p = point(e); grab = { x: p.x - pos.x, y: p.y - pos.y }; node.setPointerCapture(e.pointerId); });
@@ -127,7 +128,7 @@ const F = (() => {
   };
   /** Makes a drawn node work as a button. */
   const tap = (node, label, act) => {
-    for (const [k, v] of Object.entries({ 'data-tap': '', tabindex: 0, role: 'button', 'aria-label': label })) node.setAttribute(k, v);
+    for (const [k, v] of Object.entries({ 'data-tap': '', tabindex: 0, role: 'button', 'aria-label': named(label) })) node.setAttribute(k, v);
     const go = () => { if (!busy) act(); };
     node.addEventListener('click', go); node.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
   };
@@ -140,7 +141,7 @@ const F = (() => {
   const glow = (...nodes) => nodes.flat().forEach(n => { n.classList.remove('glow'); void n.getBoundingClientRect(); n.classList.add('glow'); setTimeout(() => n.classList.remove('glow'), 2800); });
 
   /* ---------- Twig and the buttons ---------- */
-  const say = (text, yes = false) => { $('say').textContent = text; $('twig').className = yes ? 'yes' : ''; };
+  const say = (words, yes = false) => { const text = named(words); if (testing && /\p{L}{2}/u.test(text) && !text.includes(MARK)) missing.add(text); $('say').textContent = text; $('twig').className = yes ? 'yes' : ''; };
   const only = (...ids) => { for (const id of ['check', 'next', 'again', 'hint', 'show']) $(id).hidden = !ids.includes(id); };
   const onward = () => only(round + 1 < def.rounds.length ? 'again' : 'next');
   const lock = on => { busy = on; fast = false; stage.inert = on; $('skip').hidden = !on; for (const b of document.querySelectorAll('.row button:not(#skip)')) b.disabled = on; };
@@ -163,6 +164,14 @@ const F = (() => {
     next() { send({ type: 'done' }); say(t('done'), true); },
   };
 
+  let first = 0;   // the page line on which the generated script starts
+  const script = () => [...document.scripts].at(-1).textContent.split('\n'), lines = e => [...String(e.stack).matchAll(/:(\d+):\d+\)?$/gm)].map(m => +m[1]);
+  const from = e => { first = lines(e)[0] - script().findIndex(l => l.startsWith('F.from(')); };
+  /** The lines of the generated code that led to a crash, nearest first, so whoever repairs it knows where to look. */
+  const where = e => {
+    const code = script(), at = lines(e).map(n => code[n - first]?.trim()).filter(Boolean);
+    return at.length ? `, at: ${[...new Set(at)].slice(0, 3).map(l => l.slice(0, 160)).join('  called from: ')}` : '';
+  };
   /** Plays every round to its end and lists what is wrong. An empty list means it can be shown to a learner. */
   async function test() {
     const bad = []; testing = true; missing.clear();
@@ -183,8 +192,8 @@ const F = (() => {
       await def.play?.(); const first = def.check(); if (first.solved) bad.push(`round ${r}: already solved at the start`); if (!first.say) bad.push(`round ${r}: silent after a wrong attempt`);
       for (const n of [0, 1]) if (!def.hint(n)) bad.push(`round ${r}: hint ${n} is empty`);
       JSON.stringify(def.state()); await def.demo(); await def.play?.(); words(); layout(`round ${r}, when solved`);
-      if (!def.check().solved) bad.push(`round ${r}: the demonstration does not reach the goal`);
-    } catch (e) { bad.push(`round ${r}: ${e.message}`); }
+      const last = def.check(); if (!last.solved) bad.push(`round ${r}: the demonstration does not reach the goal. After demo(), check() says "${String(last.say).replaceAll(MARK, '')}" and state() is ${JSON.stringify(def.state()).slice(0, 300)}`);
+    } catch (e) { bad.push(`round ${r}: ${e.message}${where(e)}`); }
     for (const k of ['showing', 'done']) t(k);
     missing.forEach(k => bad.push(`missing words: ${k}`)); testing = false; open(0);
     return [...new Set(bad)];
@@ -199,11 +208,12 @@ const F = (() => {
   const ink = { y: '#ef9f27', w: '#a5774f', l: '#e2d2ff', p: '#b795f5', d: '#7c56c4', e: '#221a26', E: '#fff', c: '#ff9fb2' };
   const art = add($('twig'), 'svg', { viewBox: '0 0 18 16', 'aria-hidden': 'true', 'shape-rendering': 'crispEdges' }); $('twig').prepend(art);
   G.forEach((row, y) => [...row].forEach((k, x) => ink[k] && add(art, 'rect', { x, y, width: 1.02, height: 1.02, fill: ink[k] })));
-  return { define, say, t, num, add, svg, drag, tap, slider, tween, wait, glow, stage, test };
+  return { define, from, say, t, num, add, svg, drag, tap, slider, tween, wait, glow, stage, test };
 })();
 </script>
 <script>
 (() => {   // its own scope, so a name like `top` does not clash with the browser's
+F.from(new Error());
 /*CODE*/
 })();
 </script>

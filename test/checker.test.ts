@@ -5,6 +5,7 @@ import { createCheckerServer } from '../checker/server';
 
 await mock.module('server-only', () => ({}));
 const { tryOut } = await import('@/server/tryout');
+const { hasChrome } = await import('@/server/browser');
 
 const sample = { words: { goal: 'Test', start: 'Go', showing: 'Show', done: 'Done' }, code: 'F.define({ rounds: [] });' };
 const servers: ReturnType<typeof createCheckerServer>[] = [];
@@ -130,3 +131,22 @@ test('tryOut routes to remote checker when TRYOUT_URL is set and refuses local f
   process.env.TRYOUT_SECRET = 'shared-secret';
   assert.deepEqual(await tryOut(sample), []);
 });
+
+test.skipIf(!await hasChrome())('a real browser accepts word keys as text and names the line that crashed', async () => {
+  const words = { goal: 'Tap the box', start: 'Go', start2: 'Again', showing: 'Watch', done: 'Done', box: 'The box', no: 'Not yet', yes: 'Right' };
+  const code = (demo: string) => `let on, box;
+F.define({
+  rounds: [{}, {}],
+  start() { on = false; box = F.add(F.svg(100, 'box'), 'rect', { x: 10, y: 10, width: 80, height: 60 }); F.tap(box, 'box', () => { on = true; }); },
+  intro() { F.say('showing'); },
+  state: () => ({ on }), check: () => ({ solved: on, say: F.t(on ? 'yes' : 'no') }), hint: () => F.t('no'),
+  async demo() {
+    ${demo}
+  },
+});`;
+  const [good, crash, stuck, loose] = await Promise.all(['on = true;', 'box.missing.go();', 'on = false;', "on = true; F.say('Not in the list');"].map(d => tryOut({ words, code: code(d) })));
+  assert.deepEqual(good, []);
+  assert.match(crash[0], /round 0: .*undefined.*, at: box\.missing\.go\(\);/);
+  assert.match(stuck[0], /does not reach the goal.*"Not yet".*\{"on":false\}/);
+  assert.match(loose.join(), /missing words: Not in the list/);
+}, 30000);

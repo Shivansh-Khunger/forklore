@@ -47,11 +47,12 @@ async function twice<T extends z.ZodType, R>(ask: P.Ask<T>, check: (raw: z.infer
   }
 }
 
-/** Writes the interactive a brief asks for, until it can play itself to the end in a browser. After three tries the learner gets text instead. */
+/** Writes the interactive a brief asks for, until it can play itself to the end in a browser. It gets three tries, or up to six when they are quick, and then the learner gets text instead. */
 async function build(doc: Doc, at: number, skills: Skills): Promise<Block> {
   const brief = P.interactive(doc, at, skills), { instead } = doc.blocks[at] as Pending;
   let next = brief;
-  for (let n = 1; n <= 3; n++) {
+  const began = Date.now();
+  for (let n = 1; n <= 3 || (n <= 6 && Date.now() - began < 120000); n++) {
     const raw = await claude(next), made = { words: Object.fromEntries(raw.words.map(w => [w.key, w.text])), code: raw.code };
     let problems: string[];
     try { problems = await tryOut(made); } catch (e) { console.error(`interactive ${at} of "${doc.title}" browser check unavailable:`, e instanceof Error ? e.message : e); return { kind: 'text', text: instead }; }
